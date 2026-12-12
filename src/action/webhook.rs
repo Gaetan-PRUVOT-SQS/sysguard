@@ -211,8 +211,16 @@ pub fn envoit(ac: &ActionCours, cfg: &Config, ctx: &ContexteAction) -> Result<()
 }
 
 pub fn accepte(reponse: &[u8]) -> bool {
-    let texte = String::from_utf8_lossy(reponse);
-    texte.contains(" 200 ") || texte.contains(" 201 ") || texte.contains(" 204 ")
+    let Some(fin) = reponse.iter().position(|&octet| octet == b'\n') else {
+        return false;
+    };
+    let Some(ligne) = reponse[..fin].strip_suffix(b"\r") else {
+        return false;
+    };
+    let mut champs = ligne.splitn(3, |&octet| octet == b' ');
+    matches!(champs.next(), Some(b"HTTP/1.0" | b"HTTP/1.1"))
+        && matches!(champs.next(), Some(b"200" | b"201" | b"204"))
+        && champs.next().is_some()
 }
 
 #[cfg(test)]
@@ -372,6 +380,9 @@ mod tests {
         assert!(accepte(rep));
         let rep = b"HTTP/1.1 500 KO\r\n\r\n";
         assert!(!accepte(rep));
+        assert!(!accepte(b"HTTP/1.1 500 Error\r\n\r\nExpected 200 OK"));
+        assert!(!accepte(b"HTTP/1.1 200"));
+        assert!(!accepte(b"NOTHTTP 200 OK\r\n"));
     }
 
     #[test]
